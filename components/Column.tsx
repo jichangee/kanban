@@ -4,6 +4,7 @@ import React from 'react';
 import { Droppable, Draggable } from '@hello-pangea/dnd';
 import { Column, Task } from '@/types/kanban';
 import TaskCard from './TaskCard';
+import { Badge } from '@/components/ui/badge';
 
 interface ColumnProps {
   column: Column;
@@ -30,9 +31,9 @@ export default function ColumnComponent({
                 {column.title}
               </h3>
             </div>
-            <span className="bg-gray-100 text-gray-600 text-xs font-medium px-2 py-1 rounded">
+            <Badge variant="secondary">
               {column.tasks.length}
-            </span>
+            </Badge>
           </div>
         </div>
 

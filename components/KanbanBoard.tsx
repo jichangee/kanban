@@ -2,11 +2,14 @@
 
 import React, { useState, useEffect } from 'react';
 import { DragDropContext, DropResult, Droppable, Draggable } from '@hello-pangea/dnd';
-import { Column, Task, Priority } from '@/types/kanban';
+import { Column, Task, Priority, UserSettings } from '@/types/kanban';
 import ColumnComponent from '@/components/Column';
 import TaskModal from '@/components/TaskModal';
 import TaskCard from '@/components/TaskCard';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import Image from 'next/image';
 import { createId } from '@paralleldrive/cuid2';
 import useSWR from 'swr';
@@ -24,11 +27,17 @@ type AutomationRule = {
   linkTemplate: string;
 };
 
+// 预设背景色（移到组件外部避免重新创建）
+const presetColors = [
+  '#0079bf', '#61bd4f', '#f2d600', '#ff5a5f', '#c377e0', '#344563', '#00c2e0', '#ffab4a', '#ebecf0'
+];
+
 export default function KanbanBoard() {
   // --- Data Fetching ---
   const fetcher = (url: string) => fetch(url).then((res) => res.json());
   const { data: boardData, error: boardError, isLoading: boardIsLoading, mutate: mutateBoard } = useSWR<BoardData>('/api/kanban/board', fetcher);
   const { data: automationRules, error: rulesError, isLoading: rulesIsLoading, mutate: mutateRules } = useSWR<AutomationRule[]>('/api/automations', fetcher);
+  const { data: userSettings, mutate: mutateSettings } = useSWR<UserSettings>('/api/settings', fetcher);
 
   // The original `columns` state is now replaced by `boardData` from SWR.
   // The `setColumns` function is replaced by `mutate` from SWR.
@@ -43,10 +52,8 @@ export default function KanbanBoard() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<AutomationRule | null>(null);
 
-  // 背景设置相关状态
-  const presetColors = [
-    '#0079bf', '#61bd4f', '#f2d600', '#ff5a5f', '#c377e0', '#344563', '#00c2e0', '#ffab4a', '#ebecf0'
-  ];
+  // 背景设置相关状态（预设色已移到组件外部）
+  // 使用数据库中的设置初始化状态
   const [backgroundType, setBackgroundType] = useState<'color' | 'image'>('color');
   const [backgroundColor, setBackgroundColor] = useState<string>(presetColors[0]);
   const [backgroundImage, setBackgroundImage] = useState<string>(''); // 网络图片或 base64
@@ -54,6 +61,9 @@ export default function KanbanBoard() {
 
   // 面板编辑：隐藏列与重命名
   const [hiddenColumnIds, setHiddenColumnIds] = useState<string[]>([]);
+  
+  // 当从数据库获取设置后，初始化本地状态
+  const [settingsInitialized, setSettingsInitialized] = useState(false);
   const [editingColumnId, setEditingColumnId] = useState<string | null>(null);
   const [editingColumnTitle, setEditingColumnTitle] = useState<string>('');
   const [newColumnTitle, setNewColumnTitle] = useState<string>('');
@@ -72,53 +82,84 @@ export default function KanbanBoard() {
 
   // useEffects for loading and saving automation rules from localStorage have been removed.
 
-  // 加载背景设置
+  // 从数据库加载背景设置
   useEffect(() => {
-    const bgType = localStorage.getItem('kanbanBgType');
-    const bgColor = localStorage.getItem('kanbanBgColor');
-    const bgImg = localStorage.getItem('kanbanBgImg');
-    const hidden = localStorage.getItem('kanbanHiddenColumns');
-    if (bgType === 'image' && bgImg) {
-      setBackgroundType('image');
-      setBackgroundImage(bgImg);
-    } else if (bgColor) {
-      setBackgroundType('color');
-      setBackgroundColor(bgColor);
+    if (userSettings && !settingsInitialized) {
+      setBackgroundType(userSettings.backgroundType || 'color');
+      setBackgroundColor(userSettings.backgroundColor || presetColors[0]);
+      setBackgroundImage(userSettings.backgroundImage || '');
+      setHiddenColumnIds(userSettings.hiddenColumnIds || []);
+      setSettingsInitialized(true);
     }
-    if (hidden) {
-      try {
-        const parsed = JSON.parse(hidden);
-        if (Array.isArray(parsed)) setHiddenColumnIds(parsed);
-      } catch {}
-    }
-  }, []);
-  // 持久化背景设置
-  useEffect(() => {
-    localStorage.setItem('kanbanBgType', backgroundType);
-    if (backgroundType === 'color') {
-      localStorage.setItem('kanbanBgColor', backgroundColor);
-    } else if (backgroundType === 'image') {
-      localStorage.setItem('kanbanBgImg', backgroundImage);
-    }
-  }, [backgroundType, backgroundColor, backgroundImage]);
+  }, [userSettings, settingsInitialized]);
 
-  // 持久化隐藏列设置
-  useEffect(() => {
-    localStorage.setItem('kanbanHiddenColumns', JSON.stringify(hiddenColumnIds));
-  }, [hiddenColumnIds]);
-
-  // 处理本地图片上传
-  const handleBgFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        setBackgroundImage(ev.target?.result as string);
-        setBackgroundType('image');
-      };
-      reader.readAsDataURL(file);
+  // 保存背景设置到数据库的函数
+  const saveSettingsToDb = async (settings: Partial<{
+    backgroundType: 'color' | 'image';
+    backgroundColor: string;
+    backgroundImage: string | null;
+    hiddenColumnIds: string[];
+  }>) => {
+    try {
+      await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(settings),
+      });
+      mutateSettings();
+    } catch (error) {
+      console.error('Failed to save settings:', error);
     }
   };
+
+  // 持久化背景设置到数据库（延迟保存，避免频繁请求）
+  const saveSettingsTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+  
+  useEffect(() => {
+    if (!settingsInitialized) return;
+    
+    // 清除之前的定时器
+    if (saveSettingsTimeoutRef.current) {
+      clearTimeout(saveSettingsTimeoutRef.current);
+    }
+    
+    // 延迟保存到数据库
+    saveSettingsTimeoutRef.current = setTimeout(() => {
+      saveSettingsToDb({
+        backgroundType,
+        backgroundColor,
+        backgroundImage: backgroundImage || null,
+      });
+    }, 500);
+    
+    return () => {
+      if (saveSettingsTimeoutRef.current) {
+        clearTimeout(saveSettingsTimeoutRef.current);
+      }
+    };
+  }, [backgroundType, backgroundColor, backgroundImage, settingsInitialized]);
+
+  // 持久化隐藏列设置到数据库
+  const saveHiddenColumnsTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+  
+  useEffect(() => {
+    if (!settingsInitialized) return;
+    
+    if (saveHiddenColumnsTimeoutRef.current) {
+      clearTimeout(saveHiddenColumnsTimeoutRef.current);
+    }
+    
+    saveHiddenColumnsTimeoutRef.current = setTimeout(() => {
+      saveSettingsToDb({ hiddenColumnIds });
+    }, 500);
+    
+    return () => {
+      if (saveHiddenColumnsTimeoutRef.current) {
+        clearTimeout(saveHiddenColumnsTimeoutRef.current);
+      }
+    };
+  }, [hiddenColumnIds, settingsInitialized]);
+
   
   const handleAddTask = async (task: Task) => {
     if (!boardData || boardData.length === 0) {
@@ -759,31 +800,25 @@ export default function KanbanBoard() {
         </div>
       </div>
       {/* 设置面板（合并 自动化规则 + 更换背景 + 退出登录） */}
-      {isSettingsOpen && (
-        <div className="fixed inset-0 modal-overlay flex items-center justify-center z-50 p-4">
-          <div className="modal-content w-full max-w-4xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between p-6 border-b border-gray-200">
-              <div className="flex items-center space-x-3">
-                <div className="w-8 h-8 rounded-lg bg-blue-500 flex items-center justify-center">
-                  <span className="text-white text-lg">⚙️</span>
-                </div>
-                <div>
-                  <h2 className="text-gray-900 text-xl font-semibold">设置</h2>
-                  <p className="text-gray-500 text-sm">个性化你的看板体验</p>
-                </div>
+      <Dialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
+        <DialogContent className="sm:max-w-5xl max-h-[90vh] overflow-hidden p-0">
+          <DialogHeader className="p-6 border-b border-gray-200">
+            <div className="flex items-center space-x-3">
+              <div className="w-8 h-8 rounded-lg bg-blue-500 flex items-center justify-center">
+                <span className="text-white text-lg">⚙️</span>
               </div>
-              <button 
-                onClick={() => setIsSettingsOpen(false)} 
-                className="text-gray-400 hover:text-gray-600 text-2xl p-2 rounded-lg hover:bg-gray-100 transition-all duration-200"
-              >
-                ×
-              </button>
+              <div>
+                <DialogTitle className="text-gray-900 text-xl font-semibold">设置</DialogTitle>
+                <p className="text-gray-500 text-sm">个性化你的看板体验</p>
+              </div>
             </div>
+          </DialogHeader>
+          <ScrollArea className="max-h-[calc(90vh-100px)]">
             <div className="p-6 space-y-8">
               {/* 自动化规则 */}
               <section className="settings-section">
                 <h3 
-                  className="collapsible-header text-lg font-semibold text-gray-900 mb-4 flex items-center space-x-2" 
+                  className="collapsible-header text-lg font-semibold text-gray-900 mb-4 flex items-center space-x-2 cursor-pointer" 
                   onClick={() => setOpenAutomation(v => !v)}
                 >
                   <span className="text-blue-500">🔧</span>
@@ -794,18 +829,18 @@ export default function KanbanBoard() {
                   <div className="space-y-4">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">规则名称</label>
-                      <input name="name" value={ruleForm.name} onChange={handleRuleFormChange} className="input-field w-full mb-3" placeholder="如：数字转链接" />
+                      <Input name="name" value={ruleForm.name} onChange={handleRuleFormChange} className="mb-3" placeholder="如：数字转链接" />
                       <label className="block text-sm font-medium text-gray-700 mb-2">正则表达式</label>
-                      <input name="regex" value={ruleForm.regex} onChange={handleRuleFormChange} className="input-field w-full mb-3" placeholder="如：(\\d+)" />
+                      <Input name="regex" value={ruleForm.regex} onChange={handleRuleFormChange} className="mb-3" placeholder="如：(\\d+)" />
                       <label className="block text-sm font-medium text-gray-700 mb-2">链接模板（用$1、$2等占位）</label>
-                      <input name="linkTemplate" value={ruleForm.linkTemplate} onChange={handleRuleFormChange} className="input-field w-full mb-3" placeholder="如：https://example.com/item/$1" />
+                      <Input name="linkTemplate" value={ruleForm.linkTemplate} onChange={handleRuleFormChange} className="mb-3" placeholder="如：https://example.com/item/$1" />
                       {editingRule ? (
                         <div className="flex items-center gap-3 mt-3">
-                          <button type="button" className="btn-primary" onClick={handleUpdateRule}>保存修改</button>
-                          <button type="button" className="btn-secondary" onClick={handleCancelEditRule}>取消</button>
+                          <Button onClick={handleUpdateRule}>保存修改</Button>
+                          <Button variant="secondary" onClick={handleCancelEditRule}>取消</Button>
                         </div>
                       ) : (
-                        <button type="button" className="btn-primary mt-3" onClick={handleAddRule}>添加规则</button>
+                        <Button className="mt-3" onClick={handleAddRule}>添加规则</Button>
                       )}
                     </div>
                     <div className="mt-6">
@@ -820,8 +855,8 @@ export default function KanbanBoard() {
                                 <div className="text-xs text-gray-600">模板: <code className="bg-gray-100 px-2 py-1 rounded text-green-600">{rule.linkTemplate}</code></div>
                               </div>
                               <div className="flex items-center gap-2 ml-3">
-                                <button className="text-blue-600 hover:text-blue-700 text-sm px-3 py-1 rounded hover:bg-blue-50 transition-all duration-200" onClick={() => handleStartEditRule(rule)}>编辑</button>
-                                <button className="text-red-600 hover:text-red-700 text-sm px-3 py-1 rounded hover:bg-red-50 transition-all duration-200" onClick={() => handleDeleteRule(rule.id)}>删除</button>
+                                <Button variant="ghost" size="sm" className="text-blue-600 hover:text-blue-700 hover:bg-blue-50" onClick={() => handleStartEditRule(rule)}>编辑</Button>
+                                <Button variant="ghost" size="sm" className="text-red-600 hover:text-red-700 hover:bg-red-50" onClick={() => handleDeleteRule(rule.id)}>删除</Button>
                               </div>
                             </li>
                           ))}
@@ -871,17 +906,12 @@ export default function KanbanBoard() {
                 )}
                 {backgroundType === 'image' && openBackground && (
                   <div className="space-y-2">
-                    <input
+                    <Input
                       type="text"
-                      className="input-field w-full"
                       placeholder="输入图片链接..."
-                      value={backgroundImage.startsWith('data:') ? '' : backgroundImage}
+                      value={backgroundImage}
                       onChange={e => setBackgroundImage(e.target.value)}
                     />
-                    <div className="flex items-center gap-2">
-                      <input type="file" accept="image/*" onChange={handleBgFileChange} />
-                      <span className="text-xs text-[#5e6c84]">或上传本地图片</span>
-                    </div>
                     {backgroundImage && (
                       <img src={backgroundImage} alt="预览" className="w-full h-32 object-cover rounded mt-2" />
                     )}
@@ -895,8 +925,8 @@ export default function KanbanBoard() {
                 {openEditPanel && (
                 <>
                 <div className="flex items-center gap-2 mb-3">
-                  <input className="input-field flex-1" placeholder="新建列名称" value={newColumnTitle} onChange={(e) => setNewColumnTitle(e.target.value)} />
-                  <button className="btn-primary" onClick={handleCreateColumn}>新增列</button>
+                  <Input className="flex-1" placeholder="新建列名称" value={newColumnTitle} onChange={(e) => setNewColumnTitle(e.target.value)} />
+                  <Button onClick={handleCreateColumn}>新增列</Button>
                 </div>
                 <DragDropContext onDragEnd={onColumnDragEnd}>
                   <Droppable droppableId="columns-editor">
@@ -918,8 +948,8 @@ export default function KanbanBoard() {
                                       <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="19" r="1"></circle></svg>
                                     </div>
                                     {isEditing ? (
-                                      <input
-                                        className="input-field w-56"
+                                      <Input
+                                        className="w-56"
                                         value={editingColumnTitle}
                                         onChange={(e) => setEditingColumnTitle(e.target.value)}
                                         placeholder="列名称"
@@ -939,13 +969,13 @@ export default function KanbanBoard() {
                                   <div className="flex items-center gap-2">
                                     {isEditing ? (
                                       <>
-                                        <button className="btn-primary" onClick={submitRenameColumn}>保存</button>
-                                        <button className="btn-secondary" onClick={cancelRenameColumn}>取消</button>
+                                        <Button size="sm" onClick={submitRenameColumn}>保存</Button>
+                                        <Button size="sm" variant="secondary" onClick={cancelRenameColumn}>取消</Button>
                                       </>
                                     ) : (
                                       <>
-                                        <button className="text-blue-600 hover:text-blue-800 text-sm px-2 py-1 rounded hover:bg-blue-50" onClick={() => startRenameColumn(col.id, col.title)}>重命名</button>
-                                        <button className="text-red-500 hover:text-red-700 text-sm px-2 py-1 rounded hover:bg-red-50" onClick={() => handleDeleteColumn(col.id)}>删除</button>
+                                        <Button variant="ghost" size="sm" className="text-blue-600 hover:text-blue-800 hover:bg-blue-50" onClick={() => startRenameColumn(col.id, col.title)}>重命名</Button>
+                                        <Button variant="ghost" size="sm" className="text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => handleDeleteColumn(col.id)}>删除</Button>
                                       </>
                                     )}
                                   </div>
@@ -996,13 +1026,13 @@ export default function KanbanBoard() {
               <section>
                 <h3 className="text-lg font-semibold text-[#172b4d] mb-2 cursor-pointer" onClick={() => setOpenAccount(v => !v)}>账号 {openAccount ? '▾' : '▸'}</h3>
                 {openAccount && (
-                  <button className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded" onClick={() => signOut({ callbackUrl: '/auth/signin' })}>退出登录</button>
+                  <Button variant="destructive" onClick={() => signOut({ callbackUrl: '/auth/signin' })}>退出登录</Button>
                 )}
               </section>
             </div>
-          </div>
-        </div>
-      )}
+          </ScrollArea>
+        </DialogContent>
+      </Dialog>
       {/* 看板内容区域 */}
       <DragDropContext onDragEnd={onDragEnd}>
         <div className="flex-1 p-6">

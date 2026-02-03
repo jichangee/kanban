@@ -4,6 +4,7 @@ import React from 'react';
 import { Task } from '@/types/kanban';
 import { Card, CardContent, CardFooter } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 
 interface TaskCardProps {
   task: Task;
@@ -99,9 +100,9 @@ export default function TaskCard({
       {task.tags && task.tags.length > 0 && (
         <CardContent className="flex flex-wrap gap-2 -mt-2 mb-3 px-4">
           {task.tags.map((tag, index) => (
-            <span key={index} className="modern-badge">
+            <Badge key={index} variant="default">
               {tag}
-            </span>
+            </Badge>
           ))}
         </CardContent>
       )}
@@ -110,27 +111,23 @@ export default function TaskCard({
       <CardFooter className="flex items-center justify-between pt-0 px-4 pb-3">
         <div className="flex items-center space-x-3">
           {/* 优先级标签 */}
-          <div className={`px-2 py-1 rounded text-xs font-medium ${
+          <Badge variant={
             task.priority === 'high' 
-              ? 'bg-red-50 text-red-700 border border-red-200' 
+              ? 'destructive' 
               : task.priority === 'medium' 
-              ? 'bg-yellow-50 text-yellow-700 border border-yellow-200' 
-              : 'bg-green-50 text-green-700 border border-green-200'
-          }`}>
+              ? 'warning' 
+              : 'success'
+          }>
             {task.priority === 'high' ? '高' : task.priority === 'medium' ? '中' : '低'}
-          </div>
+          </Badge>
           
           {/* 到期时间 */}
           {task.dueDate && (
-            <div className={`px-2 py-1 rounded text-xs font-medium ${
-              isOverdue 
-                ? 'bg-red-50 text-red-700 border border-red-200' 
-                : 'bg-gray-50 text-gray-600 border border-gray-200'
-            }`}>
+            <Badge variant={isOverdue ? 'destructive' : 'secondary'}>
               <span className="mr-1">📅</span>
               {formatDateTime(task.dueDate)}
               {isOverdue && <span className="ml-1">⚠️</span>}
-            </div>
+            </Badge>
           )}
         </div>
         
@@ -138,37 +135,45 @@ export default function TaskCard({
         <div className="flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-all duration-200">
           {onRestore ? (
             <>
-              <button
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 onClick={() => onRestore(task.id)}
-                className="text-green-600 hover:text-green-700 text-sm p-1 rounded hover:bg-green-50 transition-all duration-200"
+                className="text-green-600 hover:text-green-700 hover:bg-green-50"
                 aria-label="恢复任务"
               >
                 🔄
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 onClick={() => onDelete(columnId, task.id)}
-                className="text-red-600 hover:text-red-700 text-sm p-1 rounded hover:bg-red-50 transition-all duration-200"
+                className="text-red-600 hover:text-red-700 hover:bg-red-50"
                 aria-label="永久删除"
               >
                 🗑️
-              </button>
+              </Button>
             </>
           ) : (
             <>
-              <button
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 onClick={() => onEdit(columnId, task)}
-                className="text-blue-600 hover:text-blue-700 text-sm p-1 rounded hover:bg-blue-50 transition-all duration-200"
+                className="text-blue-600 hover:text-blue-700 hover:bg-blue-50"
                 aria-label="编辑任务"
               >
                 ✏️
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 onClick={() => onDelete(columnId, task.id)}
-                className="text-red-600 hover:text-red-700 text-sm p-1 rounded hover:bg-red-50 transition-all duration-200"
+                className="text-red-600 hover:text-red-700 hover:bg-red-50"
                 aria-label="删除任务"
               >
                 ❌
-              </button>
+              </Button>
             </>
           )}
         </div>

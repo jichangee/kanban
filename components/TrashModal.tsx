@@ -3,6 +3,7 @@
 import React, { useEffect } from 'react';
 import { Dialog, DialogHeader, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { Task } from '@/types/kanban';
 import TaskCard from './TaskCard';
 
@@ -45,7 +46,14 @@ export default function TrashModal({
             <p className="text-sm text-[#5e6c84]">{tasks.length} 个已删除的任务</p>
           </div>
         </div>
-        <button onClick={onClose} className="absolute right-6 top-1/2 transform -translate-y-1/2 text-[#5e6c84] hover:text-[#172b4d] text-xl p-1 rounded hover:bg-gray-100">×</button>
+        <Button 
+          variant="ghost" 
+          size="icon-sm" 
+          onClick={onClose} 
+          className="absolute right-6 top-1/2 transform -translate-y-1/2 text-[#5e6c84] hover:text-[#172b4d]"
+        >
+          ×
+        </Button>
       </DialogHeader>
 
       <DialogContent showCloseButton={false}>
@@ -56,18 +64,20 @@ export default function TrashModal({
             <p className="text-[#5e6c84]">删除的任务会出现在这里</p>
           </div>
         ) : (
-          <div className="space-y-3 max-h-[60vh] overflow-y-auto">
-            {tasks.map(task => (
-              <TaskCard
-                key={task.id}
-                task={task}
-                columnId={task.columnId}
-                onDelete={onDelete}
-                onEdit={(columnId, task) => {}}
-                onRestore={onRestore}
-              />
-            ))}
-          </div>
+          <ScrollArea className="max-h-[60vh]">
+            <div className="space-y-3 pr-4">
+              {tasks.map(task => (
+                <TaskCard
+                  key={task.id}
+                  task={task}
+                  columnId={task.columnId}
+                  onDelete={onDelete}
+                  onEdit={(columnId, task) => {}}
+                  onRestore={onRestore}
+                />
+              ))}
+            </div>
+          </ScrollArea>
         )}
       </DialogContent>
 

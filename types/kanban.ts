@@ -19,4 +19,14 @@ export interface Column {
   hide?: boolean;
 }
 
-export type BoardData = Column[]; 
+export type BoardData = Column[];
+
+// 用户设置类型
+export interface UserSettings {
+  id?: string;
+  userId?: string;
+  backgroundType: 'color' | 'image';
+  backgroundColor: string;
+  backgroundImage: string | null;
+  hiddenColumnIds: string[];
+} 

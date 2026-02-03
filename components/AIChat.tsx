@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { Column, Task, BoardData } from '@/types/kanban';
 import { Send, Bot, User, Sparkles, Copy, Check } from 'lucide-react';
 import MarkdownRenderer from './MarkdownRenderer';
@@ -276,7 +277,7 @@ ${formatBoardData()}
       </CardHeader>
 
       <CardContent className="flex-1 flex flex-col p-0 overflow-hidden">
-        <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 space-y-4">
+        <ScrollArea className="flex-1 p-4">
           <div className="space-y-4 pb-4">
             {messages.length === 0 && (
               <div className="text-center py-8">
@@ -338,16 +339,18 @@ ${formatBoardData()}
                     <span className="text-xs text-gray-500">
                       {message.timestamp.toLocaleTimeString()}
                     </span>
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
                       onClick={() => handleCopy(message.id, message.content)}
-                      className="text-gray-400 hover:text-gray-600 transition-colors"
+                      className="text-gray-400 hover:text-gray-600"
                     >
                       {copiedMessageId === message.id ? (
                         <Check className="w-3 h-3" />
                       ) : (
                         <Copy className="w-3 h-3" />
                       )}
-                    </button>
+                    </Button>
                   </div>
                 </div>
 
@@ -376,7 +379,7 @@ ${formatBoardData()}
 
             <div ref={messagesEndRef} />
           </div>
-        </div>
+        </ScrollArea>
 
         <form onSubmit={handleSubmit} className="border-t p-4 flex-shrink-0">
           <div className="flex gap-2">
